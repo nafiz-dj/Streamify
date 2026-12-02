@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Streamify — YouTube Music Streaming Player</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        spotify: {
+                            black: '#000000',
+                            base: '#121212',
+                            elevated: '#181818',
+                            highlight: '#282828',
+                            press: '#3E3E3E',
+                            green: '#1DB954',
+                            greenHover: '#1ed760',
+                            subtext: '#B3B3B3'
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.4);
+        }
+
+        /* Custom Range Sliders (Progress & Volume) */
+        input[type="range"].spotify-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"].spotify-slider::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: 2px;
+        }
+        input[type="range"].spotify-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 12px;
+            width: 12px;
+            border-radius: 50%;
+            background: #ffffff;
+            margin-top: -4px;
+            opacity: 0;
+            transition: opacity 0.15s ease, transform 0.1s ease;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        .slider-container:hover input[type="range"].spotify-slider::-webkit-slider-thumb,
+        input[type="range"].spotify-slider:focus::-webkit-slider-thumb,
+        input[type="range"].spotify-slider:active::-webkit-slider-thumb {
+            opacity: 1;
+        }
+        input[type="range"].spotify-slider:active::-webkit-slider-thumb {
+            transform: scale(1.2);
+        }
+
+        /* Live Equalizer Animation */
+        @keyframes eq1 { 0%, 100% { height: 4px; } 50% { height: 14px; } }
+        @keyframes eq2 { 0%, 100% { height: 12px; } 50% { height: 4px; } }
+        @keyframes eq3 { 0%, 100% { height: 6px; } 50% { height: 16px; } }
+        .eq-bar-1 { animation: eq1 0.8s infinite ease-in-out; }
+        .eq-bar-2 { animation: eq2 0.6s infinite ease-in-out; }
+        .eq-bar-3 { animation: eq3 0.9s infinite ease-in-out; }
+    </style>
+</head>
+<body class="bg-spotify-black text-white font-sans h-screen flex flex-col overflow-hidden select-none">
+
+    <!-- ==========================================
+         OFF-SCREEN YOUTUBE IFRAME PLAYER CONTAINER
+         (Must NOT use display:none so browsers allow YouTube IFrame initialization)
+         ========================================== -->
+    <div style="position: fixed; left: -9999px; width: 240px; height: 180px;" aria-hidden="true">
+        <div id="yt-player"></div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+    <!-- Main App Layout (Sidebar + Main Workspace) -->
+    <div class="flex-1 flex overflow-hidden p-2 gap-2">
+
+        <!-- Left Sidebar -->
+        <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-spotify-black p-2 flex flex-col gap-2 transform -translate-x-full md:relative md:translate-x-0 md:p-0 md:w-72 transition-transform duration-200 ease-in-out">
+            <!-- Brand & Navigation -->
+            <div class="bg-spotify-base rounded-xl p-4 flex flex-col gap-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5 text-white font-bold text-xl tracking-tight">
+                        <div class="w-8 h-8 rounded-full bg-spotify-green flex items-center justify-center text-black">
+                            <i class="fa-brands fa-youtube text-lg"></i>
+                        </div>
+                        <span>Streamify</span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-500/20 text-red-400">YT API</span>
+                    </div>
+                    <button type="button" onclick="toggleSidebar(false)" aria-label="Close sidebar" class="md:hidden text-spotify-subtext hover:text-white p-1.5 rounded-lg hover:bg-white/10">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
+                </div>
+
+                <nav class="flex flex-col gap-1" aria-label="Main Navigation">
+                    <button type="button" onclick="selectView('home')" id="nav-home" class="nav-btn flex items-center justify-between px-3 py-2.5 rounded-lg font-semibold text-white bg-spotify-highlight transition">
+                        <div class="flex items-center gap-3.5">
+                            <i class="fa-solid fa-house w-5 text-center"></i>
+                            <span>Queue & Library</span>
+                        </div>
+                        <span id="nav-queue-count" class="text-xs text-spotify-subtext">4</span>
+                    </button>
+                    <button type="button" onclick="selectView('search')" id="nav-search" class="nav-btn flex items-center justify-between px-3 py-2.5 rounded-lg font-semibold text-spotify-subtext hover:text-white transition">
+                        <div class="flex items-center gap-3.5">
+                            <i class="fa-solid fa-magnifying-glass w-5 text-center"></i>
+                            <span>YouTube Search</span>
+                        </div>
+                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-spotify-green/20 text-spotify-green">LIVE</span>
+                    </button>
+                </nav>
+            </div>
+
+            <!-- Quick Add YouTube Link Card (Sidebar Shortcut) -->
+            <div class="bg-spotify-base rounded-xl p-4 flex-1 flex flex-col gap-3 overflow-y-auto">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wider text-spotify-subtext flex items-center gap-2">
+                        <i class="fa-solid fa-bolt text-spotify-green"></i>
+                        <span>No-Key Quick Stream</span>
+                    </span>
+                </div>
+                <p class="text-xs text-spotify-subtext leading-relaxed">
+                    Paste any YouTube URL (<code class="text-white/90">watch?v=</code>, <code class="text-white/90">youtu.be/</code>, <code class="text-white/90">shorts/</code>) or 11-char Video ID in the top bar to stream immediately without an API key.
+                </p>
+
+                <!-- Starter Pack Reset -->
+                <div class="bg-spotify-elevated rounded-xl p-3 border border-white/5 space-y-2">
+                    <div class="text-xs font-bold text-white">Embeddable Starter Tracks</div>
+                    <p class="text-[11px] text-spotify-subtext">
+                        Pre-loaded with copyright-safe tracks that allow IFrame embedding.
+                    </p>
+                    <button type="button" onclick="restoreStarterTracks()" class="w-full py-2 px-3 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-rotate-left text-spotify-green"></i>
+                        <span>Restore Starter Playlist</span>
+                    </button>
+                </div>
+
+                <!-- HTTP/HTTPS Reminder -->
+                <div class="mt-auto pt-3 border-t border-white/10 text-[11px] text-spotify-subtext space-y-1">
+                    <div class="font-semibold text-white/80 flex items-center gap-1.5">
+                        <i class="fa-solid fa-shield-halved text-spotify-green"></i>
+                        <span>Playback Tips</span>
+                    </div>
+                    <p>Run on <strong>HTTP/HTTPS</strong> (Live Server or GitHub Pages) so YouTube embeds initialize properly.</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Mobile Sidebar Backdrop -->
+        <div id="sidebar-backdrop" onclick="toggleSidebar(false)" class="fixed inset-0 bg-black/70 z-30 hidden md:hidden"></div>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 bg-gradient-to-b from-[#1db954]/15 via-spotify-base to-spotify-base rounded-xl flex flex-col overflow-hidden relative min-w-0">
+
+            <!-- Top Header: YouTube Search, Quick Add URL/ID, API Key Config & Player Status -->
+            <header class="sticky top-0 z-20 bg-spotify-base/90 backdrop-blur-md px-4 md:px-6 py-3 border-b border-white/10 space-y-2.5">
+                <!-- Row 1: Search Bar + API Key Button + Status Indicator -->
+                <div class="flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5 flex-1 min-w-[240px]">
+                        <button type="button" onclick="toggleSidebar(true)" aria-label="Open menu" class="md:hidden p-2 rounded-full bg-black/40 text-white hover:bg-spotify-highlight flex-shrink-0">
+                            <i class="fa-solid fa-bars"></i>
+                        </button>
+
+                        <!-- Live YouTube Data API v3 Search Bar -->
+                        <form onsubmit="handleYouTubeSearchSubmit(event)" class="relative flex-1 max-w-xl">
+                            <i class="fa-solid fa-magnifying-glass text-spotify-subtext text-sm absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="yt-search-input"
+                                placeholder="Search YouTube music (requires YouTube Data API v3 key)..."
+                                class="w-full bg-spotify-highlight/90 hover:bg-spotify-highlight focus:bg-spotify-highlight text-sm text-white placeholder-spotify-subtext rounded-full pl-10 pr-24 py-2 outline-none focus:ring-2 focus:ring-spotify-green transition">
+                            <button type="submit" class="absolute right-1.5 top-1/2 -translate-y-1/2 px-3.5 py-1 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-bold text-xs transition">
+                                Search
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Right Header Actions: API Key Toggle + Live Status Pill -->
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="toggle-api-panel-btn" onclick="toggleApiKeyPanel()" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1.5 border border-white/10 transition">
+                            <i class="fa-solid fa-key text-spotify-green"></i>
+                            <span id="api-key-btn-label">API Key</span>
+                        </button>
+
+                        <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/50 border border-white/10 text-xs">
+                            <span id="player-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                            <span id="player-status-text" class="text-white font-semibold">Initializing API...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 2: Quick Add YouTube URL or 11-Character Video ID (Works Without API Key) -->
+                <form onsubmit="handleQuickAddSubmit(event)" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <div class="relative flex-1">
+                        <i class="fa-brands fa-youtube text-red-500 text-sm absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="quick-add-input"
+                            placeholder="Paste any YouTube URL (watch?v=, youtu.be/, shorts/) or 11-char Video ID..."
+                            class="w-full bg-black/40 hover:bg-black/60 focus:bg-black/70 text-xs sm:text-sm text-white placeholder-spotify-subtext/80 rounded-full pl-10 pr-4 py-2 border border-white/10 focus:border-spotify-green outline-none transition">
+                    </div>
+                    <input type="text" id="quick-add-title"
+                        placeholder="Custom title (optional)"
+                        class="sm:w-44 bg-black/40 hover:bg-black/60 focus:bg-black/70 text-xs sm:text-sm text-white placeholder-spotify-subtext/80 rounded-full px-3.5 py-2 border border-white/10 focus:border-spotify-green outline-none transition">
+                    <div class="flex items-center gap-2">
+                        <button type="submit" name="action" value="play" class="flex-1 sm:flex-initial px-4 py-2 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                            <i class="fa-solid fa-play"></i>
+                            <span>Play Now</span>
+                        </button>
+                        <button type="button" onclick="handleQuickAddQueueOnly()" class="flex-1 sm:flex-initial px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-1.5 border border-white/10 transition">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Queue</span>
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Collapsible YouTube Data API v3 Key Configuration Panel -->
+                <div id="api-key-panel" class="hidden bg-spotify-elevated border border-white/10 rounded-2xl p-4 space-y-3 shadow-xl">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-key text-spotify-green"></i>
+                                <span>YouTube Data API v3 Key (Saved Locally in Your Browser)</span>
+                            </h3>
+                            <p class="text-xs text-spotify-subtext mt-1 leading-relaxed">
+                                How to get a free API key:
+                                <span class="text-white/90">1.</span> Open <strong>Google Cloud Console</strong> (<code class="text-spotify-green">console.cloud.google.com</code>) &rarr;
+                                <span class="text-white/90">2.</span> Create a project &rarr;
+                                <span class="text-white/90">3.</span> Enable <strong>YouTube Data API v3</strong> in <em>APIs &amp; Services &gt; Library</em> &rarr;
+                                <span class="text-white/90">4.</span> Go to <em>Credentials &gt; Create Credentials &gt; API Key</em> and paste it below.
+                            </p>
+                        </div>
+                        <button type="button" onclick="toggleApiKeyPanel(false)" aria-label="Close API Key settings" class="text-spotify-subtext hover:text-white p-1">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <input type="password" id="api-key-input"
+                            placeholder="AIzaSy..."
+                            class="flex-1 bg-spotify-highlight text-sm text-white placeholder-spotify-subtext/60 rounded-xl px-3.5 py-2 border border-white/10 focus:border-spotify-green outline-none">
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="saveApiKey()" class="px-4 py-2 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-bold text-xs transition">
+                                Save Key
+                            </button>
+                            <button type="button" onclick="clearApiKey()" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-red-500/20 text-spotify-subtext hover:text-red-300 font-semibold text-xs transition">
+                                Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Scrollable Content Workspace -->
+            <div class="flex-1 overflow-y-auto px-4 md:px-6 py-5 space-y-6">
+
+                <!-- ==========================================
+                     VIEW 1: PERSISTENT QUEUE & STARTER LIBRARY
+                     ========================================== -->
+                <div id="view-home" class="space-y-6">
+                    <!-- Hero Banner -->
+                    <section class="rounded-2xl bg-gradient-to-r from-emerald-900/70 via-spotify-elevated to-spotify-elevated border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl">
+                        <div class="space-y-1.5">
+                            <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-spotify-green text-black">
+                                <i class="fa-brands fa-youtube"></i> Copyright-Safe YouTube Streaming
+                            </div>
+                            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                                Your YouTube Music Queue
+                            </h1>
+                            <p class="text-xs sm:text-sm text-spotify-subtext max-w-xl">
+                                Streams directly from YouTube's official IFrame API with zero MP3 uploads. If any track has embedding restricted (Error 101/150), the player automatically skips to the next song.
+                            </p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2.5 flex-shrink-0">
+                            <button type="button" onclick="playQueueFromIndex(0)" class="px-5 py-2.5 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition">
+                                <i class="fa-solid fa-play"></i>
+                                <span>Play Queue</span>
+                            </button>
+                            <button type="button" onclick="selectView('search')" class="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 border border-white/10 transition">
+                                <i class="fa-solid fa-magnifying-glass text-spotify-green"></i>
+                                <span>Search YouTube</span>
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Persistent Queue / Library List -->
+                    <section class="space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-lg sm:text-xl font-bold text-white">Active Queue & Saved Tracks</h2>
+                                <p id="queue-summary-text" class="text-xs text-spotify-subtext">4 embeddable tracks ready</p>
+                            </div>
+                            <button type="button" onclick="clearQueue()" class="px-3 py-1.5 rounded-full bg-white/5 hover:bg-red-500/20 text-spotify-subtext hover:text-red-300 text-xs font-semibold transition">
+                                <i class="fa-solid fa-trash-can mr-1"></i> Clear All
+                            </button>
+                        </div>
+
+                        <div id="queue-list" class="bg-spotify-elevated/70 rounded-2xl border border-white/5 divide-y divide-white/5 overflow-hidden">
+                            <!-- Queue rows rendered dynamically -->
+                        </div>
+                    </section>
+                </div>
+
+                <!-- ==========================================
+                     VIEW 2: LIVE YOUTUBE DATA API V3 SEARCH RESULTS
+                     ========================================== -->
+                <div id="view-search" class="hidden space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 class="text-xl sm:text-2xl font-extrabold text-white">YouTube Music Search Results</h2>
+                            <p id="search-subtitle" class="text-xs text-spotify-subtext">
+                                Filtered for embeddable music videos (<code class="text-white/80">videoCategoryId=10</code>, <code class="text-white/80">videoEmbeddable=true</code>)
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" onclick="runSuggestedSearch('NCS release')" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-spotify-green hover:text-black text-xs font-semibold transition">
+                                NCS Releases
+                            </button>
+                            <button type="button" onclick="runSuggestedSearch('Lofi hip hop beats')" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-spotify-green hover:text-black text-xs font-semibold transition">
+                                Lofi Beats
+                            </button>
+                            <button type="button" onclick="runSuggestedSearch('Synthwave copyright free')" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-spotify-green hover:text-black text-xs font-semibold transition">
+                                Synthwave
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Search Loading Indicator -->
+                    <div id="search-loading" class="hidden py-12 flex-col items-center justify-center text-spotify-subtext gap-3">
+                        <i class="fa-solid fa-circle-notch fa-spin text-3xl text-spotify-green"></i>
+                        <span class="text-sm font-medium">Searching embeddable YouTube music...</span>
+                    </div>
+
+                    <!-- Search Results Grid -->
+                    <div id="search-results-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-6">
+                        <!-- Search cards rendered dynamically -->
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- ==========================================
+         PERSISTENT BOTTOM SPOTIFY PLAYER BAR
+         ========================================== -->
+    <footer class="h-24 bg-spotify-black border-t border-white/10 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-4 z-40">
+
+        <!-- Left: Album Thumbnail, Song Title, Artist/Channel -->
+        <div class="flex items-center gap-2.5 sm:gap-3 w-[32%] sm:w-[30%] min-w-0">
+            <div class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden bg-spotify-elevated border border-white/10 flex-shrink-0">
+                <img id="player-thumb"
+                    src="https://img.youtube.com/vi/lTRiuFIWV54/hqdefault.jpg"
+                    onerror="this.onerror=null; this.src='https://placehold.co/120x120/181818/1DB954?text=YT';"
+                    alt="Current track thumbnail"
+                    class="w-full h-full object-cover">
+            </div>
+
+            <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                    <div id="player-title" class="text-xs sm:text-sm font-bold text-white truncate">1 A.M Study Session</div>
+                    <div id="now-playing-eq" class="hidden items-end gap-[2px] h-4 flex-shrink-0" aria-hidden="true">
+                        <span class="w-[3px] bg-spotify-green rounded-full eq-bar-1"></span>
+                        <span class="w-[3px] bg-spotify-green rounded-full eq-bar-2"></span>
+                        <span class="w-[3px] bg-spotify-green rounded-full eq-bar-3"></span>
+                    </div>
+                </div>
+                <div id="player-channel" class="text-[11px] sm:text-xs text-spotify-subtext truncate">Lofi Girl</div>
+            </div>
+        </div>
+
+        <!-- Center: Transport Controls & Interactive Seek Bar -->
+        <div class="flex flex-col items-center justify-center flex-1 max-w-xl gap-1.5">
+            <div class="flex items-center justify-center gap-3 sm:gap-5">
+                <button type="button" id="shuffle-btn" onclick="toggleShuffle()" title="Shuffle" aria-label="Toggle shuffle" class="text-spotify-subtext hover:text-white transition p-1 text-xs sm:text-sm">
+                    <i class="fa-solid fa-shuffle"></i>
+                </button>
+
+                <button type="button" onclick="prevTrack()" title="Previous" aria-label="Previous track" class="text-spotify-subtext hover:text-white transition p-1 text-sm sm:text-base">
+                    <i class="fa-solid fa-backward-step"></i>
+                </button>
+
+                <button type="button" id="play-pause-btn" onclick="togglePlayPause()" title="Play / Pause" aria-label="Play or pause" class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:scale-105 active:scale-95 text-black flex items-center justify-center transition shadow-lg">
+                    <i id="play-pause-icon" class="fa-solid fa-play text-sm sm:text-base ml-0.5"></i>
+                </button>
+
+                <button type="button" onclick="nextTrack()" title="Next" aria-label="Next track" class="text-spotify-subtext hover:text-white transition p-1 text-sm sm:text-base">
+                    <i class="fa-solid fa-forward-step"></i>
+                </button>
+
+                <button type="button" id="repeat-btn" onclick="toggleRepeat()" title="Repeat" aria-label="Toggle repeat" class="text-spotify-subtext hover:text-white transition p-1 text-xs sm:text-sm relative">
+                    <i class="fa-solid fa-repeat"></i>
+                    <span id="repeat-one-badge" class="hidden text-[9px] font-extrabold text-spotify-green absolute -top-1 -right-1">1</span>
+                </button>
+            </div>
+
+            <!-- Interactive Seek Bar -->
+            <div class="w-full flex items-center gap-2 text-[11px] font-medium text-spotify-subtext tabular-nums">
+                <span id="time-current" class="w-9 text-right">00:00</span>
+                <div class="slider-container flex-1 flex items-center">
+                    <input type="range" id="seek-slider" min="0" max="100" value="0" step="0.1" aria-label="Seek progress"
+                        oninput="onSeekInput(this.value)" onchange="onSeekChange(this.value)"
+                        style="background: linear-gradient(to right, #1DB954 0%, #1DB954 0%, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.2) 100%);"
+                        class="spotify-slider w-full rounded-full">
+                </div>
+                <span id="time-total" class="w-9">00:00</span>
+            </div>
+        </div>
+
+        <!-- Right: Status Badge & Volume Slider with Mute Toggle -->
+        <div class="flex items-center justify-end gap-2 sm:gap-3 w-[28%] sm:w-[30%] min-w-0">
+            <span id="footer-status-badge" class="hidden lg:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-spotify-subtext border border-white/10 truncate">
+                Ready
+            </span>
+
+            <button type="button" id="mute-btn" onclick="toggleMute()" title="Mute / Unmute" aria-label="Mute or unmute" class="text-spotify-subtext hover:text-white p-1.5 rounded-full transition flex-shrink-0">
+                <i id="volume-icon" class="fa-solid fa-volume-high text-sm"></i>
+            </button>
+
+            <div class="slider-container hidden sm:flex items-center w-20 md:w-24">
+                <input type="range" id="volume-slider" min="0" max="100" value="80" aria-label="Volume"
+                    oninput="setVolume(this.value)"
+                    style="background: linear-gradient(to right, #ffffff 0%, #ffffff 80%, rgba(255,255,255,0.2) 80%, rgba(255,255,255,0.2) 100%);"
+                    class="spotify-slider w-full rounded-full">
+            </div>
+        </div>
+    </footer>
+
+    <!-- ==========================================
+         YOUTUBE PLAYER LOGIC (DEFINED BEFORE IFRAME API SCRIPT)
+         ========================================== -->
+    <script>
+        const STORAGE_KEYS = {
+            QUEUE: 'streamify_yt_queue_v1',
+            API_KEY: 'streamify_yt_api_key_v1',
+            VOLUME: 'streamify_yt_volume_v1'
+        };
+
+        // Pre-loaded starter playlist of standard (non-live) embeddable tracks
+        const STARTER_TRACKS = [
+            {
+                videoId: 'lTRiuFIWV54',
+                title: '1 A.M Study Session [lofi hip hop/chill beats]',
+                channel: 'Lofi Girl',
+                thumbnail: 'https://img.youtube.com/vi/lTRiuFIWV54/hqdefault.jpg'
+            },
+            {
+                videoId: '3JZ_D3ELwOQ',
+                title: 'Alan Walker - Spectre [NCS Release]',
+                channel: 'NoCopyrightSounds',
+                thumbnail: 'https://img.youtube.com/vi/3JZ_D3ELwOQ/hqdefault.jpg'
+            },
+            {
+                videoId: 'K4DyBUG242c',
+                title: 'Cartoon, Jéja - On & On (feat. Daniel Levi) [NCS Release]',
+                channel: 'NoCopyrightSounds',
+                thumbnail: 'https://img.youtube.com/vi/K4DyBUG242c/hqdefault.jpg'
+            },
+            {
+                videoId: 'bM7SZ5SBzyY',
+                title: 'Alan Walker - Fade [NCS Release]',
+                channel: 'NoCopyrightSounds',
+                thumbnail: 'https://img.youtube.com/vi/bM7SZ5SBzyY/hqdefault.jpg'
+            }
+        ];
+
+        const state = {
+            queue: [],
+            currentIndex: 0,
+            player: null,
+            isReady: false,
+            isPlaying: false,
+            isSeeking: false,
+            shuffle: false,
+            repeatMode: 'off', // 'off' | 'all' | 'one'
+            volume: 80,
+            isMuted: false,
+            apiKey: '',
+            searchResults: [],
+            progressTimer: null,
+            pendingVideoId: null
+        };
+
+        // Cache key DOM references
+        const el = {
+            queueList: document.getElementById('queue-list'),
+            queueSummary: document.getElementById('queue-summary-text'),
+            navQueueCount: document.getElementById('nav-queue-count'),
+            searchResultsGrid: document.getElementById('search-results-grid'),
+            searchLoading: document.getElementById('search-loading'),
+            searchSubtitle: document.getElementById('search-subtitle'),
+            ytSearchInput: document.getElementById('yt-search-input'),
+            quickAddInput: document.getElementById('quick-add-input'),
+            quickAddTitle: document.getElementById('quick-add-title'),
+            apiKeyPanel: document.getElementById('api-key-panel'),
+            apiKeyInput: document.getElementById('api-key-input'),
+            apiKeyBtnLabel: document.getElementById('api-key-btn-label'),
+            playerThumb: document.getElementById('player-thumb'),
+            playerTitle: document.getElementById('player-title'),
+            playerChannel: document.getElementById('player-channel'),
+            playPauseIcon: document.getElementById('play-pause-icon'),
+            shuffleBtn: document.getElementById('shuffle-btn'),
+            repeatBtn: document.getElementById('repeat-btn'),
+            repeatOneBadge: document.getElementById('repeat-one-badge'),
+            seekSlider: document.getElementById('seek-slider'),
+            timeCurrent: document.getElementById('time-current'),
+            timeTotal: document.getElementById('time-total'),
+            volumeSlider: document.getElementById('volume-slider'),
+            volumeIcon: document.getElementById('volume-icon'),
+            nowPlayingEq: document.getElementById('now-playing-eq'),
+            statusDot: document.getElementById('player-status-dot'),
+            statusText: document.getElementById('player-status-text'),
+            footerStatusBadge: document.getElementById('footer-status-badge'),
+            sidebar: document.getElementById('sidebar'),
+            sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // ==========================================
+        // UTILITIES
+        // ==========================================
+        function escapeHtml(str = '') {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function decodeHtmlEntities(str = '') {
+            const txt = document.createElement('textarea');
+            txt.innerHTML = str;
+            return txt.value;
+        }
+
+        function formatTimeMMSS(seconds) {
+            if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+            const total = Math.floor(seconds);
+            const mins = Math.floor(total / 60);
+            const secs = total % 60;
+            return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+        function updateSliderFill(slider, percent, color = '#1DB954') {
+            if (!slider) return;
+            const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+            slider.style.background = `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, rgba(255,255,255,0.2) ${pct}%, rgba(255,255,255,0.2) 100%)`;
+        }
+
+        function setPlayerStatus(label, tone = 'ready') {
+            el.statusText.textContent = label;
+            el.footerStatusBadge.textContent = label;
+
+            const dotStyles = {
+                ready: 'bg-spotify-green',
+                buffering: 'bg-amber-400 animate-pulse',
+                playing: 'bg-spotify-green animate-pulse',
+                error: 'bg-red-500'
+            };
+            el.statusDot.className = `w-2 h-2 rounded-full ${dotStyles[tone] || dotStyles.ready}`;
+
+            const badgeStyles = {
+                ready: 'bg-white/10 text-spotify-subtext border-white/10',
+                buffering: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+                playing: 'bg-spotify-green/20 text-spotify-green border-spotify-green/30',
+                error: 'bg-red-500/20 text-red-300 border-red-500/30'
+            };
+            el.footerStatusBadge.className = `hidden lg:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border truncate ${badgeStyles[tone] || badgeStyles.ready}`;
+        }
+
+        function showToast(message, type = 'info') {
+            const borderMap = {
+                info: 'border-spotify-green/50 text-white',
+                success: 'border-emerald-400/50 text-emerald-200',
+                warning: 'border-amber-400/50 text-amber-200',
+                error: 'border-red-500/50 text-red-200'
+            };
+            const iconMap = {
+                info: 'fa-circle-info text-spotify-green',
+                success: 'fa-circle-check text-emerald-400',
+                warning: 'fa-triangle-exclamation text-amber-400',
+                error: 'fa-circle-exclamation text-red-400'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `bg-spotify-elevated/95 backdrop-blur-md border ${borderMap[type] || borderMap.info} px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium transition-all duration-200`;
+            toast.innerHTML = `
+                <i class="fa-solid ${iconMap[type] || iconMap.info} text-sm flex-shrink-0"></i>
+                <span>${escapeHtml(message)}</span>
+            `;
+            el.toastContainer.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-x-4');
+                setTimeout(() => toast.remove(), 220);
+            }, 3400);
+        }
+
+        /**
+         * Extract an 11-character YouTube Video ID from watch?v=, youtu.be/, shorts/, embed/, or raw ID.
+         */
+        function extractYouTubeVideoId(raw = '') {
+            const trimmed = String(raw || '').trim();
+            if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+
+            const patterns = [
+                /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/|music\.youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/
+            ];
+            for (const rx of patterns) {
+                const match = trimmed.match(rx);
+                if (match && match[1]) return match[1];
+            }
+            return null;
+        }
+
+        // ==========================================
+        // LOCALSTORAGE PERSISTENCE
+        // ==========================================
+        function loadSavedData() {
+            try {
+                const rawQueue = JSON.parse(localStorage.getItem(STORAGE_KEYS.QUEUE));
+                state.queue = Array.isArray(rawQueue) && rawQueue.length > 0
+                    ? rawQueue
+                    : [...STARTER_TRACKS];
+            } catch (err) {
+                state.queue = [...STARTER_TRACKS];
+            }
+
+            try {
+                state.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
+                if (state.apiKey) {
+                    el.apiKeyInput.value = state.apiKey;
+                    el.apiKeyBtnLabel.textContent = 'API Key Saved';
+                }
+            } catch (err) {
+                state.apiKey = '';
+            }
+
+            try {
+                const savedVol = Number(localStorage.getItem(STORAGE_KEYS.VOLUME));
+                if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 100) {
+                    state.volume = savedVol;
+                }
+            } catch (err) {
+                // Keep default 80
+            }
+
+            el.volumeSlider.value = state.volume;
+            updateSliderFill(el.volumeSlider, state.volume, '#ffffff');
+        }
+
+        function saveQueue() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(state.queue));
+            } catch (err) {
+                console.warn('Unable to persist queue:', err);
+            }
+        }
+
+        // ==========================================
+        // NAVIGATION & API KEY PANEL
+        // ==========================================
+        function selectView(viewName) {
+            ['home', 'search'].forEach((v) => {
+                const section = document.getElementById(`view-${v}`);
+                const btn = document.getElementById(`nav-${v}`);
+                if (section) section.classList.toggle('hidden', v !== viewName);
+                if (btn) {
+                    btn.classList.toggle('text-white', v === viewName);
+                    btn.classList.toggle('bg-spotify-highlight', v === viewName);
+                    btn.classList.toggle('text-spotify-subtext', v !== viewName);
+                }
+            });
+            toggleSidebar(false);
+        }
+
+        function toggleSidebar(open) {
+            if (open) {
+                el.sidebar.classList.remove('-translate-x-full');
+                el.sidebarBackdrop.classList.remove('hidden');
+            } else {
+                el.sidebar.classList.add('-translate-x-full');
+                el.sidebarBackdrop.classList.add('hidden');
+            }
+        }
+
+        function toggleApiKeyPanel(forceState) {
+            const shouldOpen = typeof forceState === 'boolean'
+                ? forceState
+                : el.apiKeyPanel.classList.contains('hidden');
+            el.apiKeyPanel.classList.toggle('hidden', !shouldOpen);
+            if (shouldOpen) el.apiKeyInput.focus();
+        }
+
+        function saveApiKey() {
+            const key = el.apiKeyInput.value.trim();
+            if (!key) {
+                showToast('Please paste a valid YouTube Data API v3 key.', 'warning');
+                return;
+            }
+            state.apiKey = key;
+            try {
+                localStorage.setItem(STORAGE_KEYS.API_KEY, key);
+            } catch (err) {
+                console.warn('Unable to save API key:', err);
+            }
+            el.apiKeyBtnLabel.textContent = 'API Key Saved';
+            toggleApiKeyPanel(false);
+            showToast('YouTube Data API v3 key saved locally.', 'success');
+        }
+
+        function clearApiKey() {
+            state.apiKey = '';
+            el.apiKeyInput.value = '';
+            el.apiKeyBtnLabel.textContent = 'API Key';
+            try {
+                localStorage.removeItem(STORAGE_KEYS.API_KEY);
+            } catch (err) {
+                // Ignore
+            }
+            showToast('Cleared saved YouTube API key.', 'info');
+        }
+
+        // ==========================================
+        // YOUTUBE IFRAME API INITIALIZATION & CONTROLS
+        // ==========================================
+        window.onYouTubeIframeAPIReady = function () {
+            if (typeof window.YT === 'undefined' || !window.YT.Player) return;
+
+            const initialTrack = state.queue[0] || STARTER_TRACKS[0];
+            state.player = new window.YT.Player('yt-player', {
+                height: '180',
+                width: '240',
+                videoId: initialTrack ? initialTrack.videoId : 'lTRiuFIWV54',
+                playerVars: {
+                    playsinline: 1,
+                    controls: 0,
+                    rel: 0,
+                    modestbranding: 1
+                },
+                events: {
+                    onReady: onPlayerReady,
+                    onStateChange: onPlayerStateChange,
+                    onError: onPlayerError
+                }
+            });
+        };
+
+        function onPlayerReady() {
+            state.isReady = true;
+            applyVolume();
+            setPlayerStatus('Ready', 'ready');
+
+            if (state.pendingVideoId) {
+                const pendingId = state.pendingVideoId;
+                state.pendingVideoId = null;
+                state.player.loadVideoById(pendingId);
+            } else if (state.queue[state.currentIndex]) {
+                updateNowPlayingUI(state.queue[state.currentIndex]);
+            }
+        }
+
+        function onPlayerStateChange(event) {
+            if (!window.YT || !window.YT.PlayerState) return;
+
+            switch (event.data) {
+                case window.YT.PlayerState.PLAYING: {
+                    state.isPlaying = true;
+                    el.playPauseIcon.className = 'fa-solid fa-pause text-sm sm:text-base';
+                    el.nowPlayingEq.classList.remove('hidden');
+                    el.nowPlayingEq.classList.add('flex');
+                    setPlayerStatus('Playing', 'playing');
+                    syncMetadataFromYouTube();
+                    startProgressTimer();
+                    renderQueue();
+                    break;
+                }
+                case window.YT.PlayerState.PAUSED: {
+                    state.isPlaying = false;
+                    el.playPauseIcon.className = 'fa-solid fa-play text-sm sm:text-base ml-0.5';
+                    el.nowPlayingEq.classList.add('hidden');
+                    el.nowPlayingEq.classList.remove('flex');
+                    setPlayerStatus('Ready', 'ready');
+                    stopProgressTimer();
+                    renderQueue();
+                    break;
+                }
+                case window.YT.PlayerState.BUFFERING: {
+                    setPlayerStatus('Buffering', 'buffering');
+                    break;
+                }
+                case window.YT.PlayerState.ENDED: {
+                    state.isPlaying = false;
+                    stopProgressTimer();
+                    handleTrackEnded();
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        function onPlayerError(event) {
+            stopProgressTimer();
+            state.isPlaying = false;
+            el.playPauseIcon.className = 'fa-solid fa-play text-sm sm:text-base ml-0.5';
+            el.nowPlayingEq.classList.add('hidden');
+            el.nowPlayingEq.classList.remove('flex');
+
+            const code = event?.data;
+            const isEmbedBlocked = code === 101 || code === 150;
+            const currentTrack = state.queue[state.currentIndex];
+            const label = isEmbedBlocked
+                ? `Embed Error (${code}) — Auto-skipping`
+                : `Embed Error (${code || 'Unknown'})`;
+
+            setPlayerStatus(label, 'error');
+            showToast(
+                isEmbedBlocked
+                    ? `"${currentTrack?.title || 'Video'}" disabled external embedding (${code}). Skipping to next track...`
+                    : `Playback error (${code}) on "${currentTrack?.title || 'Video'}". Skipping...`,
+                'warning'
+            );
+
+            if (state.queue.length > 1) {
+                setTimeout(() => {
+                    nextTrack();
+                }, 1100);
+            }
+        }
+
+        function syncMetadataFromYouTube() {
+            if (!state.player || typeof state.player.getVideoData !== 'function') return;
+            const data = state.player.getVideoData();
+            const currentTrack = state.queue[state.currentIndex];
+            if (!data || !currentTrack) return;
+
+            let updated = false;
+            if (data.title && currentTrack.title.startsWith('YouTube Track (')) {
+                currentTrack.title = data.title;
+                updated = true;
+            }
+            if (data.author && currentTrack.channel === 'YouTube Stream') {
+                currentTrack.channel = data.author;
+                updated = true;
+            }
+            if (updated) {
+                saveQueue();
+                updateNowPlayingUI(currentTrack);
+                renderQueue();
+            }
+        }
+
+        function startProgressTimer() {
+            stopProgressTimer();
+            state.progressTimer = setInterval(() => {
+                if (!state.player || !state.isReady || state.isSeeking) return;
+                const cur = typeof state.player.getCurrentTime === 'function' ? state.player.getCurrentTime() : 0;
+                const dur = typeof state.player.getDuration === 'function' ? state.player.getDuration() : 0;
+
+                el.timeCurrent.textContent = formatTimeMMSS(cur);
+                if (dur > 0 && Number.isFinite(dur)) {
+                    el.timeTotal.textContent = formatTimeMMSS(dur);
+                    const pct = (cur / dur) * 100;
+                    el.seekSlider.value = pct;
+                    updateSliderFill(el.seekSlider, pct);
+                }
+            }, 350);
+        }
+
+        function stopProgressTimer() {
+            if (state.progressTimer) {
+                clearInterval(state.progressTimer);
+                state.progressTimer = null;
+            }
+        }
+
+        function updateNowPlayingUI(track) {
+            if (!track) return;
+            el.playerThumb.src = track.thumbnail || `https://img.youtube.com/vi/${track.videoId}/hqdefault.jpg`;
+            el.playerTitle.textContent = track.title || track.videoId;
+            el.playerChannel.textContent = track.channel || 'YouTube';
+            el.timeCurrent.textContent = '00:00';
+            el.timeTotal.textContent = '00:00';
+            el.seekSlider.value = 0;
+            updateSliderFill(el.seekSlider, 0);
+        }
+
+        function playQueueFromIndex(index) {
+            if (!state.queue.length) {
+                showToast('Queue is empty. Add or search a YouTube track first!', 'warning');
+                return;
+            }
+            const safeIdx = ((index % state.queue.length) + state.queue.length) % state.queue.length;
+            state.currentIndex = safeIdx;
+            const track = state.queue[safeIdx];
+            updateNowPlayingUI(track);
+            renderQueue();
+            setPlayerStatus('Buffering', 'buffering');
+
+            if (state.player && state.isReady && typeof state.player.loadVideoById === 'function') {
+                state.player.loadVideoById(track.videoId);
+            } else {
+                state.pendingVideoId = track.videoId;
+            }
+        }
+
+        function togglePlayPause() {
+            if (!state.queue.length) {
+                showToast('Add a track to the queue first.', 'warning');
+                return;
+            }
+            if (!state.player || !state.isReady) {
+                showToast('YouTube player is still initializing. Ensure you are running on HTTP/HTTPS.', 'warning');
+                return;
+            }
+
+            if (state.isPlaying) {
+                state.player.pauseVideo();
+            } else {
+                const playerState = typeof state.player.getPlayerState === 'function' ? state.player.getPlayerState() : -1;
+                if (playerState === -1 || playerState === 5) {
+                    playQueueFromIndex(state.currentIndex);
+                } else {
+                    state.player.playVideo();
+                }
+            }
+        }
+
+        function nextTrack() {
+            if (!state.queue.length) return;
+            if (state.shuffle && state.queue.length > 1) {
+                let rand = Math.floor(Math.random() * state.queue.length);
+                if (rand === state.currentIndex) rand = (rand + 1) % state.queue.length;
+                playQueueFromIndex(rand);
+                return;
+            }
+            playQueueFromIndex(state.currentIndex + 1);
+        }
+
+        function prevTrack() {
+            if (!state.queue.length) return;
+            if (state.player && state.isReady && typeof state.player.getCurrentTime === 'function' && state.player.getCurrentTime() > 4) {
+                state.player.seekTo(0, true);
+                return;
+            }
+            playQueueFromIndex(state.currentIndex - 1);
+        }
+
+        function handleTrackEnded() {
+            if (state.repeatMode === 'one') {
+                playQueueFromIndex(state.currentIndex);
+                return;
+            }
+            if (state.currentIndex + 1 >= state.queue.length && state.repeatMode === 'off' && !state.shuffle) {
+                el.playPauseIcon.className = 'fa-solid fa-play text-sm sm:text-base ml-0.5';
+                el.nowPlayingEq.classList.add('hidden');
+                el.nowPlayingEq.classList.remove('flex');
+                setPlayerStatus('Ready', 'ready');
+                return;
+            }
+            nextTrack();
+        }
+
+        function toggleShuffle() {
+            state.shuffle = !state.shuffle;
+            el.shuffleBtn.classList.toggle('text-spotify-green', state.shuffle);
+            el.shuffleBtn.classList.toggle('text-spotify-subtext', !state.shuffle);
+            showToast(state.shuffle ? 'Shuffle enabled' : 'Shuffle disabled', 'info');
+        }
+
+        function toggleRepeat() {
+            const modes = ['off', 'all', 'one'];
+            const next = modes[(modes.indexOf(state.repeatMode) + 1) % modes.length];
+            state.repeatMode = next;
+            el.repeatBtn.classList.toggle('text-spotify-green', next !== 'off');
+            el.repeatBtn.classList.toggle('text-spotify-subtext', next === 'off');
+            el.repeatOneBadge.classList.toggle('hidden', next !== 'one');
+
+            const labels = { off: 'Repeat off', all: 'Repeat queue', one: 'Repeat current track' };
+            showToast(labels[next], 'info');
+        }
+
+        function onSeekInput(val) {
+            state.isSeeking = true;
+            const pct = Number(val) || 0;
+            updateSliderFill(el.seekSlider, pct);
+            if (state.player && state.isReady && typeof state.player.getDuration === 'function') {
+                const dur = state.player.getDuration();
+                if (dur > 0) el.timeCurrent.textContent = formatTimeMMSS((pct / 100) * dur);
+            }
+        }
+
+        function onSeekChange(val) {
+            const pct = Number(val) || 0;
+            if (state.player && state.isReady && typeof state.player.getDuration === 'function') {
+                const dur = state.player.getDuration();
+                if (dur > 0) {
+                    const target = (pct / 100) * dur;
+                    state.player.seekTo(target, true);
+                    el.timeCurrent.textContent = formatTimeMMSS(target);
+                }
+            }
+            state.isSeeking = false;
+        }
+
+        function setVolume(val) {
+            const vol = Math.max(0, Math.min(100, Number(val) || 0));
+            state.volume = vol;
+            state.isMuted = vol === 0;
+            el.volumeSlider.value = vol;
+            try {
+                localStorage.setItem(STORAGE_KEYS.VOLUME, String(vol));
+            } catch (err) {
+                // Ignore
+            }
+            applyVolume();
+        }
+
+        function toggleMute() {
+            state.isMuted = !state.isMuted;
+            applyVolume();
+        }
+
+        function applyVolume() {
+            const effective = state.isMuted ? 0 : state.volume;
+            updateSliderFill(el.volumeSlider, effective, '#ffffff');
+
+            if (state.isMuted || effective === 0) {
+                el.volumeIcon.className = 'fa-solid fa-volume-xmark text-sm text-spotify-green';
+            } else if (effective < 50) {
+                el.volumeIcon.className = 'fa-solid fa-volume-low text-sm';
+            } else {
+                el.volumeIcon.className = 'fa-solid fa-volume-high text-sm';
+            }
+
+            if (state.player && state.isReady) {
+                if (state.isMuted) {
+                    state.player.mute();
+                } else {
+                    state.player.unMute();
+                    state.player.setVolume(effective);
+                }
+            }
+        }
+
+        // ==========================================
+        // QUICK ADD YOUTUBE URL OR VIDEO ID
+        // ==========================================
+        function buildTrackFromQuickInput() {
+            const raw = el.quickAddInput.value.trim();
+            const videoId = extractYouTubeVideoId(raw);
+            if (!videoId) {
+                showToast('Enter a valid YouTube URL (watch?v=, youtu.be/, shorts/) or 11-char Video ID.', 'error');
+                return null;
+            }
+            const customTitle = el.quickAddTitle.value.trim();
+            return {
+                videoId,
+                title: customTitle || `YouTube Track (${videoId})`,
+                channel: 'YouTube Stream',
+                thumbnail: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
+            };
+        }
+
+        function handleQuickAddSubmit(event) {
+            event.preventDefault();
+            const track = buildTrackFromQuickInput();
+            if (!track) return;
+
+            el.quickAddInput.value = '';
+            el.quickAddTitle.value = '';
+            addTrackAndMaybePlay(track, true);
+        }
+
+        function handleQuickAddQueueOnly() {
+            const track = buildTrackFromQuickInput();
+            if (!track) return;
+
+            el.quickAddInput.value = '';
+            el.quickAddTitle.value = '';
+            addTrackAndMaybePlay(track, false);
+        }
+
+        function addTrackAndMaybePlay(track, shouldPlayNow = false) {
+            const existingIdx = state.queue.findIndex((t) => t.videoId === track.videoId);
+            if (existingIdx >= 0) {
+                if (shouldPlayNow) {
+                    playQueueFromIndex(existingIdx);
+                } else {
+                    showToast(`"${state.queue[existingIdx].title}" is already in your queue.`, 'info');
+                }
+                return;
+            }
+
+            state.queue.unshift(track);
+            saveQueue();
+            renderQueue();
+
+            if (shouldPlayNow) {
+                playQueueFromIndex(0);
+                showToast(`Now streaming "${track.title}"`, 'success');
+            } else {
+                showToast(`Added "${track.title}" to queue`, 'success');
+            }
+        }
+
+        // ==========================================
+        // QUEUE RENDERING & MANAGEMENT
+        // ==========================================
+        function renderQueue() {
+            el.navQueueCount.textContent = String(state.queue.length);
+            el.queueSummary.textContent = `${state.queue.length} ${state.queue.length === 1 ? 'track' : 'tracks'} in queue`;
+
+            if (!state.queue.length) {
+                el.queueList.innerHTML = `
+                    <div class="py-12 px-4 text-center space-y-2">
+                        <i class="fa-brands fa-youtube text-3xl text-spotify-subtext"></i>
+                        <div class="text-sm font-bold text-white">Your queue is empty</div>
+                        <p class="text-xs text-spotify-subtext">Paste a YouTube link above, search YouTube, or restore the starter tracks.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            el.queueList.innerHTML = state.queue.map((track, idx) => {
+                const isActive = idx === state.currentIndex;
+                return `
+                    <div class="px-4 py-3 flex items-center justify-between gap-3 transition group ${isActive ? 'bg-spotify-green/15' : 'hover:bg-white/5'}">
+                        <div class="flex items-center gap-3 min-w-0 flex-1">
+                            <button type="button" onclick="playQueueFromIndex(${idx})" aria-label="Play ${escapeHtml(track.title)}" class="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${isActive ? 'text-spotify-green' : 'text-spotify-subtext group-hover:text-white'}">
+                                ${isActive && state.isPlaying
+                                    ? '<i class="fa-solid fa-volume-high text-xs"></i>'
+                                    : `<span class="group-hover:hidden text-xs font-semibold">${idx + 1}</span><i class="fa-solid fa-play hidden group-hover:inline text-xs"></i>`
+                                }
+                            </button>
+
+                            <img src="${escapeHtml(track.thumbnail)}"
+                                onerror="this.onerror=null; this.src='https://placehold.co/96x96/181818/1DB954?text=YT';"
+                                alt="${escapeHtml(track.title)}"
+                                class="w-11 h-11 rounded-lg object-cover flex-shrink-0 bg-black">
+
+                            <div class="min-w-0 flex-1">
+                                <button type="button" onclick="playQueueFromIndex(${idx})" class="text-sm font-bold truncate block text-left hover:underline ${isActive ? 'text-spotify-green' : 'text-white'}">
+                                    ${escapeHtml(track.title)}
+                                </button>
+                                <div class="text-xs text-spotify-subtext truncate">
+                                    ${escapeHtml(track.channel)} <span class="text-white/30 mx-1">&bull;</span> <span class="font-mono text-[11px]">${escapeHtml(track.videoId)}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 flex-shrink-0">
+                            <button type="button" onclick="playQueueFromIndex(${idx})" title="Play now" aria-label="Play ${escapeHtml(track.title)}" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-spotify-green hover:text-black text-xs font-semibold transition">
+                                Play
+                            </button>
+                            <button type="button" onclick="removeFromQueue(${idx})" title="Remove from queue" aria-label="Remove ${escapeHtml(track.title)}" class="p-2 rounded-full text-spotify-subtext hover:text-red-400 hover:bg-white/10 transition">
+                                <i class="fa-solid fa-xmark text-sm"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function removeFromQueue(index) {
+            if (index < 0 || index >= state.queue.length) return;
+            const removed = state.queue.splice(index, 1)[0];
+            if (state.currentIndex >= state.queue.length) {
+                state.currentIndex = Math.max(0, state.queue.length - 1);
+            }
+            saveQueue();
+            renderQueue();
+            showToast(`Removed "${removed.title}"`, 'info');
+        }
+
+        function clearQueue() {
+            if (state.player && state.isReady && typeof state.player.stopVideo === 'function') {
+                state.player.stopVideo();
+            }
+            stopProgressTimer();
+            state.queue = [];
+            state.currentIndex = 0;
+            state.isPlaying = false;
+            saveQueue();
+            renderQueue();
+            setPlayerStatus('Ready', 'ready');
+            showToast('Queue cleared', 'info');
+        }
+
+        function restoreStarterTracks() {
+            state.queue = [...STARTER_TRACKS];
+            state.currentIndex = 0;
+            saveQueue();
+            renderQueue();
+            updateNowPlayingUI(state.queue[0]);
+            showToast('Restored embeddable starter playlist', 'success');
+        }
+
+        // ==========================================
+        // LIVE YOUTUBE DATA API V3 SEARCH
+        // ==========================================
+        function handleYouTubeSearchSubmit(event) {
+            event.preventDefault();
+            const query = el.ytSearchInput.value.trim();
+            if (!query) {
+                showToast('Enter a song or artist to search YouTube.', 'warning');
+                return;
+            }
+            selectView('search');
+            searchYouTubeMusic(query);
+        }
+
+        function runSuggestedSearch(query) {
+            el.ytSearchInput.value = query;
+            selectView('search');
+            searchYouTubeMusic(query);
+        }
+
+        async function searchYouTubeMusic(query) {
+            if (!state.apiKey) {
+                toggleApiKeyPanel(true);
+                el.searchResultsGrid.innerHTML = `
+                    <div class="col-span-full bg-spotify-elevated border border-white/10 rounded-2xl p-6 text-center space-y-3">
+                        <div class="w-11 h-11 rounded-full bg-spotify-green/20 text-spotify-green flex items-center justify-center mx-auto">
+                            <i class="fa-solid fa-key text-lg"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-white">YouTube Data API v3 Key Required for Live Search</h3>
+                        <p class="text-xs text-spotify-subtext max-w-lg mx-auto">
+                            Paste your free Google Cloud YouTube Data API v3 key in the panel above to search live music videos, or use the <strong>Quick Stream</strong> bar above with any YouTube link/ID without an API key.
+                        </p>
+                    </div>
+                `;
+                return;
+            }
+
+            el.searchLoading.classList.remove('hidden');
+            el.searchLoading.classList.add('flex');
+            el.searchResultsGrid.innerHTML = '';
+
+            try {
+                const endpoint = new URL('https://www.googleapis.com/youtube/v3/search');
+                endpoint.searchParams.set('part', 'snippet');
+                endpoint.searchParams.set('type', 'video');
+                endpoint.searchParams.set('videoCategoryId', '10');
+                endpoint.searchParams.set('videoEmbeddable', 'true');
+                endpoint.searchParams.set('maxResults', '12');
+                endpoint.searchParams.set('q', query);
+                endpoint.searchParams.set('key', state.apiKey);
+
+                const res = await fetch(endpoint.toString());
+                const data = await res.json();
+
+                if (!res.ok) {
+                    const apiMsg = data?.error?.message || `HTTP ${res.status}`;
+                    throw new Error(apiMsg);
+                }
+
+                const tracks = (data.items || [])
+                    .filter((item) => item?.id?.videoId)
+                    .map((item) => {
+                        const vid = item.id.videoId;
+                        const snip = item.snippet || {};
+                        return {
+                            videoId: vid,
+                            title: decodeHtmlEntities(snip.title || `YouTube Video (${vid})`),
+                            channel: decodeHtmlEntities(snip.channelTitle || 'YouTube'),
+                            thumbnail: snip.thumbnails?.high?.url || snip.thumbnails?.medium?.url || `https://img.youtube.com/vi/${vid}/hqdefault.jpg`
+                        };
+                    });
+
+                state.searchResults = tracks;
+                el.searchSubtitle.textContent = `Showing ${tracks.length} embeddable music results for "${query}"`;
+                renderSearchResults(tracks);
+            } catch (err) {
+                console.warn('YouTube Data API v3 search error:', err);
+                el.searchResultsGrid.innerHTML = `
+                    <div class="col-span-full bg-spotify-elevated border border-red-500/30 rounded-2xl p-6 text-center space-y-2">
+                        <i class="fa-solid fa-circle-exclamation text-2xl text-red-400"></i>
+                        <h3 class="text-sm font-bold text-white">YouTube Search Error</h3>
+                        <p class="text-xs text-red-300 max-w-lg mx-auto">${escapeHtml(err.message)}</p>
+                    </div>
+                `;
+            } finally {
+                el.searchLoading.classList.add('hidden');
+                el.searchLoading.classList.remove('flex');
+            }
+        }
+
+        function renderSearchResults(tracks) {
+            if (!tracks.length) {
+                el.searchResultsGrid.innerHTML = `
+                    <div class="col-span-full bg-spotify-elevated border border-white/10 rounded-2xl p-8 text-center space-y-2">
+                        <i class="fa-solid fa-music text-2xl text-spotify-subtext"></i>
+                        <h3 class="text-sm font-bold text-white">No embeddable music tracks found</h3>
+                        <p class="text-xs text-spotify-subtext">Try another search keyword.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            el.searchResultsGrid.innerHTML = tracks.map((track, idx) => `
+                <div class="bg-spotify-elevated hover:bg-spotify-highlight/80 border border-white/5 rounded-2xl p-3.5 flex flex-col gap-3 transition group">
+                    <div class="relative aspect-video rounded-xl overflow-hidden bg-black">
+                        <img src="${escapeHtml(track.thumbnail)}"
+                            onerror="this.onerror=null; this.src='https://placehold.co/480x270/181818/1DB954?text=YouTube+Music';"
+                            alt="${escapeHtml(track.title)}"
+                            class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                        <button type="button" onclick="playSearchResult(${idx})" aria-label="Play ${escapeHtml(track.title)}" class="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black flex items-center justify-center shadow-xl opacity-95 hover:scale-105 transition">
+                            <i class="fa-solid fa-play text-sm ml-0.5"></i>
+                        </button>
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+                        <h3 class="font-bold text-sm text-white line-clamp-2 leading-snug" title="${escapeHtml(track.title)}">
+                            ${escapeHtml(track.title)}
+                        </h3>
+                        <p class="text-xs text-spotify-subtext truncate mt-1">
+                            ${escapeHtml(track.channel)}
+                        </p>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-2 border-t border-white/5">
+                        <button type="button" onclick="playSearchResult(${idx})" class="flex-1 py-2 px-3 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                            <i class="fa-solid fa-play"></i>
+                            <span>Play Now</span>
+                        </button>
+                        <button type="button" onclick="queueSearchResult(${idx})" class="py-2 px-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Queue</span>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function playSearchResult(index) {
+            const track = state.searchResults[index];
+            if (!track) return;
+            addTrackAndMaybePlay(track, true);
+        }
+
+        function queueSearchResult(index) {
+            const track = state.searchResults[index];
+            if (!track) return;
+            addTrackAndMaybePlay(track, false);
+        }
+
+        // ==========================================
+        // BOOTSTRAP ON DOM CONTENT LOADED
+        // ==========================================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSavedData();
+            renderQueue();
+            if (state.queue[0]) {
+                updateNowPlayingUI(state.queue[0]);
+            }
+        });
+    </script>
+
+    <!-- Official YouTube IFrame API (Loaded AFTER window.onYouTubeIframeAPIReady is defined) -->
+    <script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
